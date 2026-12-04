@@ -520,7 +520,12 @@ PRO10_CLASS_LABELS = {
 }
 
 
+SMALL_113THSD_GROUPS = frozenset({"113THSD-A", "113THSD-C", "113THSD-D", "113THSD-F", "113THSD-G", "113THSD-J", "113THSD-O"})
+
+
 def pro_cart_label(group):
+    if group in SMALL_113THSD_GROUPS:
+        return "113THSD"
     return PRO10_CLASS_LABELS.get(group, group)
 
 
@@ -646,13 +651,18 @@ def build(devs, prev, now):
             trend = hist[-1][1] - hist[-2][1]
 
         name = did
+        slot_label = None
         if cart.startswith("PRO10-"):
-            name = f"{cart_label} {slot:02d} 號"
+            group = cart.removeprefix("PRO10-")
+            if group in SMALL_113THSD_GROUPS:
+                slot_label = f"{group.rsplit('-', 1)[1]}{slot:02d}"
+            name = f"{cart_label} {slot_label or f'{slot:02d}'} 號"
             if kind == "teacher":
                 name += "（教師機）"
         out.append({
             "id": did, "name": name, "cart": cart, "cartLabel": cart_label,
             "kind": kind, "slot": slot, "battery": bat,
+            **({"slotLabel": slot_label} if slot_label else {}),
             "reportedAt": iso(rep), "trend": trend,
             "flags": flags, "nightOf": night_of, "history": hist,
         })
@@ -779,7 +789,7 @@ def main():
         "school": CFG.get("school", {}),
         "thresholds": {"low": LOW, "critical": CRITICAL, "nightFull": NIGHT_FULL, "staleHours": STALE_HOURS,
                        "nightStart": "%02d:%02d" % NIGHT_START, "nightEnd": "%02d:%02d" % NIGHT_END},
-        "carts": [label for _, label, _ in CARTS] + [pro_cart_label(group) for group in PRO10_GROUPS] + [OTHER],
+        "carts": [label for _, label, _ in CARTS] + list(dict.fromkeys(pro_cart_label(group) for group in PRO10_GROUPS)) + [OTHER],
         "summary": summarize(devices),
         "devices": devices,
         "alerted": notify(devices, prev, now, allow_webhook=not first_deployment),
