@@ -536,7 +536,11 @@ def cart_display_order():
     labels.extend(pro_cart_label(group) for group in PRO10_GROUPS if group not in rooms_last)
     labels.append(OTHER)
     labels.extend(pro_cart_label(group) for group in rooms_last if group in PRO10_GROUPS)
-    return list(dict.fromkeys(labels))
+    order = list(dict.fromkeys(labels))
+    if "115-P" in order:
+        order.remove("115-P")
+        order.append("115-P")
+    return order
 
 
 def is_ipad10(hardware):
