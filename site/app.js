@@ -46,7 +46,7 @@
   }
   // 格號：名稱最後是「數字-數字」時（例：TEA-1-30）顯示 1-30，避免幾台都顯示成 30 分不出來
   const slotNo = (d) => {
-    if (/^[ACDFGJO]\d{2}$/.test(d.slotLabel || "")) return d.slotLabel;
+    if (/^[ACDFGJOP]\d{2}$/.test(d.slotLabel || "")) return d.slotLabel;
     if (d.slot == null) return '—';
     const m = /(?:^|[-_])(\d+)[-_](\d+)$/.exec(d.name || '');
     return m && Number(m[2]) === d.slot ? `${Number(m[1])}-${String(d.slot).padStart(2, '0')}` : String(d.slot).padStart(2, '0');
