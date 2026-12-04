@@ -4,10 +4,10 @@
 帳密只從環境變數讀取：
   JAMF_URL               例：https://xxxx.jamfcloud.com
   JAMF_CLIENT_ID / JAMF_CLIENT_SECRET   （建議：Jamf「API 角色與用戶端」建立的唯讀用戶端）
-  或 JAMF_USER / JAMF_PASSWORD           （沒有用戶端時退而使用帳號密碼）
+
   GCHAT_WEBHOOK          （選填）Google Chat 聊天室的 Webhook 網址，有新問題時推播
-  JAMF_SEND_UPDATE_INVENTORY=1           （選填）請所有平板立刻回報最新電量
-  JAMF_UPDATE_INTERVAL_MIN=30            （選填）上面的指令多久送一次，預設 30 分鐘
+
+
 
 學校名稱、分車規則、判斷門檻都在專案根目錄的 config.json，其他學校只要改那個檔。
 
@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import datetime as dt
 import json
 import os
@@ -69,35 +68,30 @@ class Jamf:
                 return body
             return json.loads(body) if body else None
 
-    def login(self, use_client=True):
-        cid, secret = os.environ.get("JAMF_CLIENT_ID"), os.environ.get("JAMF_CLIENT_SECRET")
-        if use_client and cid and secret:
-            data = urllib.parse.urlencode({"client_id": cid, "client_secret": secret,
-                                           "grant_type": "client_credentials"}).encode()
-            res = self._req("POST", "/api/oauth/token",
+    def login(self):
+        cid = (os.environ.get("JAMF_CLIENT_ID") or "").strip()
+        secret = (os.environ.get("JAMF_CLIENT_SECRET") or "").strip()
+        if not cid or not secret:
+            raise SystemExit("請在 GitHub Actions Secrets 設定 JAMF_CLIENT_ID 與 JAMF_CLIENT_SECRET。")
+        data = urllib.parse.urlencode({"client_id": cid, "client_secret": secret,
+                                       "grant_type": "client_credentials"}).encode()
+        try:
+            res = self._req("POST", "/api/v1/oauth/token",
                             {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}, data)
-            self.token, self.kind = res["access_token"], "oauth"
-            log("以 API 用戶端登入 Jamf")
-        else:
-            user, pw = os.environ["JAMF_USER"], os.environ["JAMF_PASSWORD"]
-            basic = base64.b64encode(f"{user}:{pw}".encode()).decode()
-            res = self._req("POST", "/api/v1/auth/token", {"Authorization": "Basic " + basic, "Accept": "application/json"})
-            self.token, self.kind = res["token"], "basic"
-            log("以帳號密碼登入 Jamf")
+        except urllib.error.HTTPError as exc:
+            raise SystemExit(f"Jamf Pro API 用戶端登入失敗：HTTP {exc.code}。") from None
+        self.token = res.get("access_token") if isinstance(res, dict) else None
+        if not self.token:
+            raise SystemExit("Jamf Pro 未回傳 API 權杖，已停止更新。")
+        self.kind = "oauth"
+        log("以專用 API 用戶端登入 Jamf Pro")
 
     def login_and_fetch(self):
-        """先用 API 用戶端；登入或讀取失敗、而且還有帳號密碼時，自動改用帳號密碼（切換期間不中斷）。"""
+        self.login()
         try:
-            self.login()
             return self.mobile_devices()
-        except urllib.error.HTTPError as e:
-            tried_client = os.environ.get("JAMF_CLIENT_ID") and os.environ.get("JAMF_CLIENT_SECRET")
-            if not tried_client or self.kind == "basic" or not (os.environ.get("JAMF_USER") and os.environ.get("JAMF_PASSWORD")):
-                raise
-            log("API 用戶端無法讀取平板資料：HTTP", e.code, "，改用帳號密碼")
-            self.token = None
-            self.login(use_client=False)
-            return self.mobile_devices()
+        except urllib.error.HTTPError as exc:
+            raise SystemExit(f"Jamf Pro API 讀取裝置失敗：HTTP {exc.code}，請檢查 Read Mobile Devices 權限。") from None
 
     def get(self, path):
         return self._req("GET", path, {"Authorization": "Bearer " + self.token, "Accept": "application/json"})
@@ -736,31 +730,14 @@ def main():
         raise SystemExit(f"無法使用上一輪資料，為保護紀錄已停止更新：{e}") from e
     now = dt.datetime.now(UTC)
     first_deployment = prev.get("generatedAt") == "1970-01-01T00:00:00Z"
-    jamf = Jamf(os.environ["JAMF_URL"])
-    try:
-        devs = jamf.login_and_fetch()
-        last_cmd = parse_time(prev.get("inventoryCommandAt"))
-        interval = float(os.environ.get("JAMF_UPDATE_INTERVAL_MIN") or 30)
-        if not first_deployment and os.environ.get("JAMF_SEND_UPDATE_INVENTORY") == "1":
-            # 「請平板回報」照設定的間隔送（預設 30 分鐘；排程每 30 分鐘跑一次，所以每次都會送）；
-            # 留 5 分鐘緩衝，避免排程時間些微提早造成整整跳過一輪
-            if last_cmd is None or (now - last_cmd).total_seconds() >= (interval - 5) * 60:
-                ids = ",".join(str(d["mobileDeviceId"]) for key, d in public_inventory(devs) if not key[0].startswith("PRO10-"))
-                if not ids:
-                    log("沒有既有清單的設備可發送回報指令，略過。")
-                else:
-                    try:
-                        jamf.post(f"/JSSResource/mobiledevicecommands/command/UpdateInventory/id/{ids}", raw=True)
-                        last_cmd = now
-                        log(f"已請 {ids.count(',') + 1} 台平板回報最新電量")
-                    except urllib.error.HTTPError as e:
-                        log("送出更新電量指令失敗：", e.code)
-                    except Exception as e:
-                        log("送出更新電量指令失敗：", type(e).__name__)
-            else:
-                log(f"距上次請平板回報不到 {interval:.0f} 分鐘，這次略過")
-    finally:
-        jamf.logout()
+    url = (os.environ.get("JAMF_URL") or "").strip()
+    parsed = urllib.parse.urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+        raise SystemExit("JAMF_URL 請使用 Jamf Pro 的 HTTPS 站台根網址，不含 /api。")
+    jamf = Jamf(url)
+    devs = jamf.login_and_fetch()
+    last_cmd = parse_time(prev.get("inventoryCommandAt"))
 
     devices = build(devs, prev, now)
     if not devices:
