@@ -526,7 +526,7 @@ MERGED_THSD_GROUPS = frozenset({"113THSD-A", "113THSD-C", "113THSD-D", "113THSD-
 
 def pro_cart_label(group):
     if group in MERGED_THSD_GROUPS:
-        return "113THSD"
+        return "115-P"
     return PRO10_CLASS_LABELS.get(group, group)
 
 
