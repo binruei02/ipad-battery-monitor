@@ -537,6 +537,12 @@ def cart_display_order():
     labels.append(OTHER)
     labels.extend(pro_cart_label(group) for group in rooms_last if group in PRO10_GROUPS)
     order = list(dict.fromkeys(labels))
+    grade_six = [f"{n} 班" for n in range(601, 605) if f"{n} 班" in order]
+    if "204 班" in order:
+        for label in grade_six:
+            order.remove(label)
+        after_204 = order.index("204 班") + 1
+        order[after_204:after_204] = grade_six
     if "115-P" in order:
         order.remove("115-P")
         order.append("115-P")
