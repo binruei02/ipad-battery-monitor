@@ -393,32 +393,32 @@ PRO10_ASSETS = {
     "115-E19": ("115-E", 19, False),
     "115-E20": ("115-E", 20, False),
     "115-E21": ("115-E", 21, False),
-    "115-ENG-H01": ("115-ENG-H", 1, False),
-    "115-ENG-H02": ("115-ENG-H", 2, False),
-    "115-ENG-H03": ("115-ENG-H", 3, False),
-    "115-ENG-H04": ("115-ENG-H", 4, False),
-    "115-ENG-H05": ("115-ENG-H", 5, False),
-    "115-ENG-H06": ("115-ENG-H", 6, False),
-    "115-ENG-H07": ("115-ENG-H", 7, False),
-    "115-ENG-H08": ("115-ENG-H", 8, False),
-    "115-ENG-H09": ("115-ENG-H", 9, False),
-    "115-ENG-H10": ("115-ENG-H", 10, False),
-    "115-ENG-H11": ("115-ENG-H", 11, False),
-    "115-ENG-H12": ("115-ENG-H", 12, False),
-    "115-ENG-H13": ("115-ENG-H", 13, False),
-    "115-ENG-H14": ("115-ENG-H", 14, False),
-    "115-ENG-H15": ("115-ENG-H", 15, False),
-    "115-ENG-H16": ("115-ENG-H", 16, False),
-    "115-ENG-H17": ("115-ENG-H", 17, False),
-    "115-ENG-H18": ("115-ENG-H", 18, False),
-    "115-ENG-H19": ("115-ENG-H", 19, False),
-    "115-ENG-H20": ("115-ENG-H", 20, False),
-    "115-ENG-H21": ("115-ENG-H", 21, False),
-    "115-ENG-H22": ("115-ENG-H", 22, False),
-    "115-ENG-H23": ("115-ENG-H", 23, False),
-    "115-ENG-H24": ("115-ENG-H", 24, False),
-    "115-ENG-H25": ("115-ENG-H", 25, False),
-    "115-ENG-T": ("115-ENG-H", 99, True),
+    "115-ENG-H01": ("115-ENG-I", 1, False),
+    "115-ENG-H02": ("115-ENG-I", 2, False),
+    "115-ENG-H03": ("115-ENG-I", 3, False),
+    "115-ENG-H04": ("115-ENG-I", 4, False),
+    "115-ENG-H05": ("115-ENG-I", 5, False),
+    "115-ENG-H06": ("115-ENG-I", 6, False),
+    "115-ENG-H07": ("115-ENG-I", 7, False),
+    "115-ENG-H08": ("115-ENG-I", 8, False),
+    "115-ENG-H09": ("115-ENG-I", 9, False),
+    "115-ENG-H10": ("115-ENG-I", 10, False),
+    "115-ENG-H11": ("115-ENG-I", 11, False),
+    "115-ENG-H12": ("115-ENG-I", 12, False),
+    "115-ENG-H13": ("115-ENG-I", 13, False),
+    "115-ENG-H14": ("115-ENG-I", 14, False),
+    "115-ENG-H15": ("115-ENG-I", 15, False),
+    "115-ENG-H16": ("115-ENG-I", 16, False),
+    "115-ENG-H17": ("115-ENG-I", 17, False),
+    "115-ENG-H18": ("115-ENG-I", 18, False),
+    "115-ENG-H19": ("115-ENG-I", 19, False),
+    "115-ENG-H20": ("115-ENG-I", 20, False),
+    "115-ENG-H21": ("115-ENG-I", 21, False),
+    "115-ENG-H22": ("115-ENG-I", 22, False),
+    "115-ENG-H23": ("115-ENG-I", 23, False),
+    "115-ENG-H24": ("115-ENG-I", 24, False),
+    "115-ENG-H25": ("115-ENG-I", 25, False),
+    "115-ENG-T": ("115-ENG-I", 99, True),
     "115-F-T": ("115-F", 99, True),
     "115-F01": ("115-F", 1, False),
     "115-F02": ("115-F", 2, False),
@@ -510,7 +510,7 @@ PRO10_ASSETS = {
     "115-SCI-M24": ("115-SCI-M", 24, False),
     "115-SCI-M25": ("115-SCI-M", 25, False),
     "115-SCI-M26": ("115-SCI-M", 26, False),
-    "115-SCI-T": ("115-SCI", 99, True),
+    "115-SCI-T": ("115-SCI-M", 99, True),
 }
 PRO10_GROUPS = sorted({group for group, _, _ in PRO10_ASSETS.values()})
 
@@ -590,9 +590,13 @@ def build(devs, prev, now):
         rep = parse_time(g.get("lastInventoryUpdateDate"))
 
         previous_device = prev_by_id.get(did)
-        # 教師機移到 115-ENG-H 時沿用同一台設備的歷史電量。
-        if previous_device is None and did == "PRO10-115-ENG-H-99":
-            previous_device = prev_by_id.get("PRO10-115-ENG-99")
+        # 群組更名時沿用同一台設備的歷史電量。
+        if previous_device is None and cart == "PRO10-115-ENG-I":
+            previous_device = prev_by_id.get(f"PRO10-115-ENG-H-{slot:02d}")
+            if previous_device is None and slot == 99:
+                previous_device = prev_by_id.get("PRO10-115-ENG-99")
+        if previous_device is None and did == "PRO10-115-SCI-M-99":
+            previous_device = prev_by_id.get("PRO10-115-SCI-99")
         hist = [list(p) for p in (previous_device or {}).get("history", [])]
         if rep and bat is not None and all(p[0] != iso(rep) for p in hist):
             hist.append([iso(rep), bat])
