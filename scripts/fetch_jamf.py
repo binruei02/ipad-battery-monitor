@@ -3,7 +3,7 @@
 只用 Python 標準函式庫（GitHub Actions 不必安裝套件）。
 帳密只從環境變數讀取：
   JAMF_URL               例：https://xxxx.jamfcloud.com
-  JAMF_CLIENT_ID / JAMF_CLIENT_SECRET   （建議：Jamf「API 角色與用戶端」建立的唯讀用戶端）
+  JAMF_USER / JAMF_PASSWORD   （建議使用專用唯讀帳號）
 
   GCHAT_WEBHOOK          （選填）Google Chat 聊天室的 Webhook 網址，有新問題時推播
 
@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import json
 import os
@@ -54,37 +55,45 @@ def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
 
+class NoJamfRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class Jamf:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
         self.token = None
-        self.kind = None
+        self.opener = urllib.request.build_opener(NoJamfRedirect())
 
     def _req(self, method, path, headers=None, data=None, timeout=60, raw=False):
         r = urllib.request.Request(self.base + path, method=method, headers=headers or {}, data=data)
-        with urllib.request.urlopen(r, timeout=timeout) as resp:
+        with self.opener.open(r, timeout=timeout) as resp:
             body = resp.read()
             if raw:
                 return body
             return json.loads(body) if body else None
 
     def login(self):
-        cid = (os.environ.get("JAMF_CLIENT_ID") or "").strip()
-        secret = (os.environ.get("JAMF_CLIENT_SECRET") or "").strip()
-        if not cid or not secret:
-            raise SystemExit("請在 GitHub Actions Secrets 設定 JAMF_CLIENT_ID 與 JAMF_CLIENT_SECRET。")
-        data = urllib.parse.urlencode({"client_id": cid, "client_secret": secret,
-                                       "grant_type": "client_credentials"}).encode()
+        user = (os.environ.get("JAMF_USER") or "").strip()
+        password = os.environ.get("JAMF_PASSWORD") or ""
+        if not user or not password:
+            raise SystemExit("請在 GitHub Actions Secrets 設定 JAMF_USER 與 JAMF_PASSWORD。")
+        auth = base64.b64encode(f"{user}:{password}".encode("utf-8")).decode("ascii")
         try:
-            res = self._req("POST", "/api/v1/oauth/token",
-                            {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}, data)
+            res = self._req("POST", "/api/v1/auth/token",
+                            {"Authorization": "Basic " + auth, "Accept": "application/json"}, b"")
         except urllib.error.HTTPError as exc:
-            raise SystemExit(f"Jamf Pro API 用戶端登入失敗：HTTP {exc.code}。") from None
-        self.token = res.get("access_token") if isinstance(res, dict) else None
-        if not self.token:
+            hint = ""
+            if exc.code in (401, 403):
+                hint = " 請管理員確認這個帳號可使用 Jamf Pro API，並檢查站台的存取限制。"
+            elif 300 <= exc.code < 400:
+                hint = " 為了保護帳密，不跟隨重新導向；請確認 JAMF_URL 是 Jamf Pro 的直接網址。"
+            raise SystemExit(f"Jamf Pro 帳密換取權杖失敗：HTTP {exc.code}。{hint}") from None
+        self.token = res.get("token") if isinstance(res, dict) else None
+        if not isinstance(self.token, str) or not self.token:
             raise SystemExit("Jamf Pro 未回傳 API 權杖，已停止更新。")
-        self.kind = "oauth"
-        log("以專用 API 用戶端登入 Jamf Pro")
+        log("已用 Jamf Pro 帳密取得短效權杖")
 
     def login_and_fetch(self):
         self.login()
@@ -101,7 +110,7 @@ class Jamf:
 
     def logout(self):
         try:
-            if self.token and self.kind == "basic":  # OAuth 權杖會自己過期，不必登出
+            if self.token:
                 self.post("/api/v1/auth/invalidate-token")
         except Exception:
             pass
@@ -736,7 +745,10 @@ def main():
             or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
         raise SystemExit("JAMF_URL 請使用 Jamf Pro 的 HTTPS 站台根網址，不含 /api。")
     jamf = Jamf(url)
-    devs = jamf.login_and_fetch()
+    try:
+        devs = jamf.login_and_fetch()
+    finally:
+        jamf.logout()
     last_cmd = parse_time(prev.get("inventoryCommandAt"))
 
     devices = build(devs, prev, now)
