@@ -11,7 +11,7 @@
 
 學校名稱、分車規則、判斷門檻都在專案根目錄的 config.json，其他學校只要改那個檔。
 
-輸出的 data.json 只放「裝置名稱、電量、回報時間、機型」，不放序號、IP、UDID 等資訊。
+公開 data.json 僅輸出充電車代碼與電量資訊，不含 Jamf 使用者、裝置名稱或裝置 ID。
 """
 from __future__ import annotations
 
@@ -147,6 +147,31 @@ def classify(username: str, name: str):
     return "OTHER", OTHER, "other", None
 
 
+def inventory_key(username: str, name: str):
+    """Only known, exact cart-slot inventory labels can enter a public export."""
+    slots = set()
+    for value in (username, name):
+        value = str(value or "").strip().upper()
+        for prefix, label, kind in CARTS:
+            match = re.fullmatch(rf"(?:MTES[-_])?{re.escape(prefix)}[-_]([0-9]{{1,2}})", value)
+            if match and 1 <= int(match.group(1)) <= 99:
+                slots.add((prefix, label, kind, int(match.group(1))))
+    return next(iter(slots)) if len(slots) == 1 else None
+
+
+def public_inventory(devs):
+    """Reject unmatched, conflicting, and duplicate positions without logging raw names."""
+    bins = {}
+    for x in devs:
+        g, ul = x.get("general") or {}, x.get("userAndLocation") or {}
+        if g.get("managed") is not True:
+            continue
+        key = inventory_key(ul.get("username"), g.get("displayName"))
+        if key is not None:
+            bins.setdefault(key, []).append(x)
+    return [(k, records[0]) for k, records in bins.items() if len(records) == 1]
+
+
 def is_night(t: dt.datetime):
     hm = t.astimezone(TPE).timetuple()[3:5]
     if NIGHT_START <= NIGHT_END:
@@ -179,15 +204,13 @@ def build(devs, prev, now):
     prev_by_id = {str(d["id"]): d for d in prev.get("devices", [])}
     cutoff = now - dt.timedelta(days=HISTORY_DAYS)
     out = []
-    for x in devs:
-        g, h, ul = x.get("general") or {}, x.get("hardware") or {}, x.get("userAndLocation") or {}
-        did = str(x.get("mobileDeviceId"))
-        name = g.get("displayName") or ""
-        user = ul.get("username") or ""
-        cart, cart_label, kind, slot = classify(user, name)
+    for (cart, cart_label, kind, slot), x in public_inventory(devs):
+        g, h = x.get("general") or {}, x.get("hardware") or {}
+        did = f"{cart}-{slot:02d}"
         bat = h.get("batteryLevel")
+        if not isinstance(bat, (int, float)) or isinstance(bat, bool) or not 0 <= bat <= 100:
+            bat = None
         rep = parse_time(g.get("lastInventoryUpdateDate"))
-        contact = parse_time(g.get("lastContactDate"))
 
         hist = [list(p) for p in prev_by_id.get(did, {}).get("history", [])]
         if rep and bat is not None and all(p[0] != iso(rep) for p in hist):
@@ -229,9 +252,9 @@ def build(devs, prev, now):
             trend = hist[-1][1] - hist[-2][1]
 
         out.append({
-            "id": did, "name": name, "user": user, "cart": cart, "cartLabel": cart_label,
-            "kind": kind, "slot": slot, "model": h.get("model") or "", "battery": bat,
-            "reportedAt": iso(rep), "contactAt": iso(contact), "trend": trend,
+            "id": did, "name": did, "cart": cart, "cartLabel": cart_label,
+            "kind": kind, "slot": slot, "battery": bat,
+            "reportedAt": iso(rep), "trend": trend,
             "flags": flags, "nightOf": night_of, "history": hist,
         })
     return out
@@ -257,14 +280,14 @@ def alert_tags(d):
     return tags
 
 
-def notify(devices, prev, now):
+def notify(devices, prev, now, *, allow_webhook=True):
     """同一台平板出現「新的」問題標記才推播。
 
     alerted 記的是每台「已經通知過的標記」，例如 {"123": "critical,night@2026-11-27"}。
     平板每小時回報一次也不會重複通知；某個標記解除後又出現，才會再通知。
     「半夜沒充飽」每晚各算一次：前一晚通知過、隔天半夜還是沒充飽，會再提醒一次。
     """
-    hook = os.environ.get("GCHAT_WEBHOOK")
+    hook = os.environ.get("GCHAT_WEBHOOK") if allow_webhook else None
     by_id = {d["id"]: d for d in devices}
     known = {}
     for k, v in prev.get("alerted", {}).items():
@@ -335,16 +358,19 @@ def main():
     except (OSError, ValueError, TypeError) as e:
         raise SystemExit(f"無法使用上一輪資料，為保護紀錄已停止更新：{e}") from e
     now = dt.datetime.now(UTC)
+    first_deployment = prev.get("generatedAt") == "1970-01-01T00:00:00Z"
     jamf = Jamf(os.environ["JAMF_URL"])
     try:
         devs = jamf.login_and_fetch()
         last_cmd = parse_time(prev.get("inventoryCommandAt"))
         interval = float(os.environ.get("JAMF_UPDATE_INTERVAL_MIN") or 30)
-        if os.environ.get("JAMF_SEND_UPDATE_INVENTORY") == "1":
+        if not first_deployment and os.environ.get("JAMF_SEND_UPDATE_INVENTORY") == "1":
             # 「請平板回報」照設定的間隔送（預設 30 分鐘；排程每 30 分鐘跑一次，所以每次都會送）；
             # 留 5 分鐘緩衝，避免排程時間些微提早造成整整跳過一輪
             if last_cmd is None or (now - last_cmd).total_seconds() >= (interval - 5) * 60:
-                ids = ",".join(str(d["mobileDeviceId"]) for d in devs if (d.get("general") or {}).get("managed"))
+                ids = ",".join(str(d["mobileDeviceId"]) for _, d in public_inventory(devs))
+                if not ids:
+                    raise SystemExit("沒有可確認的設備代碼，已停止，不會送出裝置指令。")
                 try:
                     jamf.post(f"/JSSResource/mobiledevicecommands/command/UpdateInventory/id/{ids}", raw=True)
                     last_cmd = now
@@ -359,6 +385,9 @@ def main():
         jamf.logout()
 
     devices = build(devs, prev, now)
+    if not devices:
+        raise SystemExit("沒有可公開的設備代碼，已停止，不會以空資料覆蓋歷史。")
+    log(f"符合公開代碼：{len(devices)} 台；未輸出：{len(devs) - len(devices)} 台")
     data = {
         "generatedAt": iso(now),
         "school": CFG.get("school", {}),
@@ -367,7 +396,7 @@ def main():
         "carts": [label for _, label, _ in CARTS] + [OTHER],
         "summary": summarize(devices),
         "devices": devices,
-        "alerted": notify(devices, prev, now),
+        "alerted": notify(devices, prev, now, allow_webhook=not first_deployment),
         "inventoryCommandAt": iso(last_cmd),
     }
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
