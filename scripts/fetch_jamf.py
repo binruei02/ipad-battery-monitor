@@ -513,6 +513,15 @@ PRO10_ASSETS = {
     "115-SCI-T": ("115-SCI-M", 99, True),
 }
 PRO10_GROUPS = sorted({group for group, _, _ in PRO10_ASSETS.values()})
+PRO10_CLASS_LABELS = {
+    "115-A": "101 班", "115-B": "102 班", "115-C": "103 班", "115-D": "104 班",
+    "115-E": "201 班", "115-F": "202 班", "115-G": "203 班", "115-H": "204 班",
+    "115-ENG-I": "英語教室", "115-SCI-M": "自然教室（中年級）",
+}
+
+
+def pro_cart_label(group):
+    return PRO10_CLASS_LABELS.get(group, group)
 
 
 def is_ipad10(hardware):
@@ -528,7 +537,7 @@ def inventory_key(username: str, name: str, hardware=None):
         value = str(value or "").strip().upper()
         if hardware is not None and is_ipad10(hardware) and value in PRO10_ASSETS:
             group, slot, teacher = PRO10_ASSETS[value]
-            slots.add((f"PRO10-{group}", f"Pro・{group}", "teacher" if teacher else "other", slot))
+            slots.add((f"PRO10-{group}", pro_cart_label(group), "teacher" if teacher else "other", slot))
         for prefix, label, kind in CARTS:
             match = re.fullmatch(rf"(?:(?:115)?MTES[-_])?{re.escape(prefix)}[-_]([0-9]{{1,3}})", value)
             if match and 1 <= int(match.group(1)) <= 99:
@@ -636,8 +645,13 @@ def build(devs, prev, now):
         if len(hist) >= 2 and rep and hist[-1][0] == iso(rep):
             trend = hist[-1][1] - hist[-2][1]
 
+        name = did
+        if cart.startswith("PRO10-"):
+            name = f"{cart_label} {slot:02d} 號"
+            if kind == "teacher":
+                name += "（教師機）"
         out.append({
-            "id": did, "name": did, "cart": cart, "cartLabel": cart_label,
+            "id": did, "name": name, "cart": cart, "cartLabel": cart_label,
             "kind": kind, "slot": slot, "battery": bat,
             "reportedAt": iso(rep), "trend": trend,
             "flags": flags, "nightOf": night_of, "history": hist,
@@ -765,7 +779,7 @@ def main():
         "school": CFG.get("school", {}),
         "thresholds": {"low": LOW, "critical": CRITICAL, "nightFull": NIGHT_FULL, "staleHours": STALE_HOURS,
                        "nightStart": "%02d:%02d" % NIGHT_START, "nightEnd": "%02d:%02d" % NIGHT_END},
-        "carts": [label for _, label, _ in CARTS] + [f"Pro・{group}" for group in PRO10_GROUPS] + [OTHER],
+        "carts": [label for _, label, _ in CARTS] + [pro_cart_label(group) for group in PRO10_GROUPS] + [OTHER],
         "summary": summarize(devices),
         "devices": devices,
         "alerted": notify(devices, prev, now, allow_webhook=not first_deployment),
