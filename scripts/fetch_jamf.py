@@ -530,6 +530,15 @@ def pro_cart_label(group):
     return PRO10_CLASS_LABELS.get(group, group)
 
 
+def cart_display_order():
+    rooms_last = ("115-ENG-I", "115-SCI-M")
+    labels = [label for _, label, _ in CARTS]
+    labels.extend(pro_cart_label(group) for group in PRO10_GROUPS if group not in rooms_last)
+    labels.append(OTHER)
+    labels.extend(pro_cart_label(group) for group in rooms_last if group in PRO10_GROUPS)
+    return list(dict.fromkeys(labels))
+
+
 def is_ipad10(hardware):
     values = (str(hardware.get(k) or "").strip() for k in ("model", "modelIdentifier", "modelNumber"))
     return any(re.fullmatch(r"iPad\s*\(?10(?:th)?\s*generation\)?(?:\s*\(?(?:Wi-Fi|Cellular|Wi-Fi\s*\+\s*Cellular)\)?)?", v, re.I)
@@ -790,7 +799,7 @@ def main():
         "school": CFG.get("school", {}),
         "thresholds": {"low": LOW, "critical": CRITICAL, "nightFull": NIGHT_FULL, "staleHours": STALE_HOURS,
                        "nightStart": "%02d:%02d" % NIGHT_START, "nightEnd": "%02d:%02d" % NIGHT_END},
-        "carts": [label for _, label, _ in CARTS] + list(dict.fromkeys(pro_cart_label(group) for group in PRO10_GROUPS)) + [OTHER],
+        "carts": cart_display_order(),
         "summary": summarize(devices),
         "devices": devices,
         "alerted": notify(devices, prev, now, allow_webhook=not first_deployment),
