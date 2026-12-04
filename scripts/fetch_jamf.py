@@ -152,7 +152,6 @@ def classify(username: str, name: str):
 
 # Allow only asset codes from the approved iPad 10 inventory. No serials or user identities.
 PRO10_ASSETS = {
-    "111THSD-TEACHER": ("111THSD", 99, True),
     "113AI-K-01": ("113AI-K", 1, False),
     "113AI-K-02": ("113AI-K", 2, False),
     "113AI-K-03": ("113AI-K", 3, False),
@@ -421,7 +420,7 @@ PRO10_ASSETS = {
     "115-ENG-H23": ("115-ENG-H", 23, False),
     "115-ENG-H24": ("115-ENG-H", 24, False),
     "115-ENG-H25": ("115-ENG-H", 25, False),
-    "115-ENG-T": ("115-ENG", 99, True),
+    "115-ENG-T": ("115-ENG-H", 99, True),
     "115-F-T": ("115-F", 99, True),
     "115-F01": ("115-F", 1, False),
     "115-F02": ("115-F", 2, False),
@@ -592,7 +591,11 @@ def build(devs, prev, now):
             bat = None
         rep = parse_time(g.get("lastInventoryUpdateDate"))
 
-        hist = [list(p) for p in prev_by_id.get(did, {}).get("history", [])]
+        previous_device = prev_by_id.get(did)
+        # 教師機移到 115-ENG-H 時沿用同一台設備的歷史電量。
+        if previous_device is None and did == "PRO10-115-ENG-H-99":
+            previous_device = prev_by_id.get("PRO10-115-ENG-99")
+        hist = [list(p) for p in (previous_device or {}).get("history", [])]
         if rep and bat is not None and all(p[0] != iso(rep) for p in hist):
             hist.append([iso(rep), bat])
         # 依時間排好：Jamf 偶爾會把「回報時間」倒回比較舊的一筆，不排序的話最新一筆會算錯
