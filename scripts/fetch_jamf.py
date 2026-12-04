@@ -256,8 +256,6 @@ PRO10_ASSETS = {
     "113THSD-A16": ("113THSD-A", 16, False),
     "113THSD-C23": ("113THSD-C", 23, False),
     "113THSD-C24": ("113THSD-C", 24, False),
-    "113THSD-D24": ("113THSD-D", 24, False),
-    "113THSD-D25": ("113THSD-D", 25, False),
     "113THSD-D26-TEACHER": ("113THSD-D", 26, True),
     "113THSD-F-TEACHER": ("113THSD-F", 99, True),
     "113THSD-G26-TEACHER": ("113THSD-G", 26, True),
