@@ -521,11 +521,11 @@ PRO10_CLASS_LABELS = {
 }
 
 
-SMALL_113THSD_GROUPS = frozenset({"113THSD-A", "113THSD-C", "113THSD-D", "113THSD-F", "113THSD-G", "113THSD-J", "113THSD-O"})
+MERGED_THSD_GROUPS = frozenset({"113THSD-A", "113THSD-C", "113THSD-D", "113THSD-F", "113THSD-G", "113THSD-J", "113THSD-O", "114THSD-P"})
 
 
 def pro_cart_label(group):
-    if group in SMALL_113THSD_GROUPS:
+    if group in MERGED_THSD_GROUPS:
         return "113THSD"
     return PRO10_CLASS_LABELS.get(group, group)
 
@@ -664,7 +664,7 @@ def build(devs, prev, now):
         slot_label = None
         if cart.startswith("PRO10-"):
             group = cart.removeprefix("PRO10-")
-            if group in SMALL_113THSD_GROUPS:
+            if group in MERGED_THSD_GROUPS:
                 slot_label = f"{group.rsplit('-', 1)[1]}{slot:02d}"
             name = f"{cart_label} {slot_label or f'{slot:02d}'} 號"
             if kind == "teacher":
