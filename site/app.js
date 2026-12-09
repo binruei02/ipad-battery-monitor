@@ -6,7 +6,7 @@
   const REFRESH_MS = 5 * 60 * 1000;
   // 每 30 分鐘抓一次；保留排程與發布延遲空間，超過 70 分鐘才提醒「可能延遲」
   const STALE_DATA_MIN = 70;
-  const APP_VERSION = '1.4.9'; // 改版時同步改 sw.js、version.json、index.html 的 ?v=
+  const APP_VERSION = '1.4.10'; // 改版時同步改 sw.js、version.json、index.html 的 ?v=
   const FLAG = {
     critical: { t: '電量危險', c: 'var(--crit)' },
     low: { t: '電量偏低', c: 'var(--low)' },
@@ -283,6 +283,12 @@
     const last = new Map(data.devices.map((d) => [d, lastUsageReport(d, through)]));
     const carts = cartGroups();
     const total = data.devices.length;
+    const overdue = data.devices.filter(isStale);
+    const overdueTeachers = overdue.filter((d) => d.kind === 'teacher').length;
+    const recent = $('#usageRecent');
+    recent.innerHTML = `<strong>目前回報率 ${usagePct(total - overdue.length, total)}</strong>
+      <span>近 ${data.thresholds.staleHours} 小時：${total - overdue.length}／${total} 台；目前很久沒回報 ${overdue.length} 台${overdueTeachers ? `（含 ${overdueTeachers} 台教師機）` : ''}。</span>
+      ${overdue.length ? '<a href="#staleList">查看逾期名單</a>' : ''}`;
     const n = (key) => data.devices.filter((d) => last.get(d) >= starts[key]).length;
     const available = (key) => through >= starts[key];
     for (const [key, label] of USAGE_PERIODS) {
@@ -298,16 +304,17 @@
     }
     const used = n(key);
     $('#usageSummary').innerHTML = `<strong class="usage-rate">${usagePct(used, total)}</strong>
-      <div><b>${label}：${usageDate.format(start)} 起</b><br>${used} 台有回報・${total - used} 台未觀察到回報・共 ${total} 台</div>
+      <div><b>${label}累計：${usageDate.format(start)} 起</b><br>${used} 台在期間內曾回報・${total - used} 台未觀察到回報・共 ${total} 台</div>
       <progress max="${Math.max(1, total)}" value="${used}" aria-label="${label}有回報的台數"></progress>`;
     $('#usageCarts').innerHTML = carts.map(([cart, list], i) => {
       const reported = list.filter((d) => last.get(d) >= start);
       const missing = list.filter((d) => last.get(d) < start);
-      const slots = (items) => items.map((d) => `<button class="stale-item" data-id="${esc(d.id)}" type="button">${esc(d.slot == null ? d.name : slotNo(d) + ' 號')}${d.kind === 'teacher' ? '（教師機）' : ''}<small>${Number.isFinite(last.get(d)) ? '最後回報：' + when(new Date(last.get(d)).toISOString()) : '無回報紀錄'}</small></button>`).join('');
+      const slots = (items) => items.map((d) => `<button class="stale-item" data-id="${esc(d.id)}" type="button">${esc(d.slot == null ? d.name : slotNo(d) + ' 號')}${d.kind === 'teacher' ? '（教師機）' : ''}${isStale(d) ? '<small class="usage-overdue">目前很久沒回報</small>' : ''}<small>${Number.isFinite(last.get(d)) ? '最後回報：' + when(new Date(last.get(d)).toISOString()) : '無回報紀錄'}</small></button>`).join('');
+      const overdueInCart = list.filter(isStale).length;
       return `<details class="cart usage-cart" data-usage-cart="${i}"${usageOpen.has(cart) ? ' open' : ''}>
-        <summary><strong>${esc(cart)}</strong><span>${usagePct(reported.length, list.length)}・${reported.length}／${list.length} 台</span></summary>
+        <summary><strong>${esc(cart)}</strong><span>${usagePct(reported.length, list.length)}・${reported.length}／${list.length} 台曾回報${overdueInCart ? `・<b class="usage-overdue">目前逾期 ${overdueInCart} 台</b>` : ''}</span></summary>
         <div class="usage-details"><b>未觀察到回報（${missing.length} 台）</b>${missing.length ? `<div class="stale-items">${slots(missing)}</div>` : '<p>本期間每台都有回報。</p>'}
-        <b>有回報（${reported.length} 台）</b>${reported.length ? `<div class="stale-items">${slots(reported)}</div>` : '<p>本期間尚未觀察到回報。</p>'}</div>
+        <b>期間內曾回報（${reported.length} 台）</b>${reported.length ? `<div class="stale-items">${slots(reported)}</div>` : '<p>本期間尚未觀察到回報。</p>'}</div>
       </details>`;
     }).join('');
     $('#usageCarts').querySelectorAll('details').forEach((details) => {

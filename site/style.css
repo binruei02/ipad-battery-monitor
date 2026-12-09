@@ -250,3 +250,8 @@ main { padding: clamp(16px, 2vw, 28px) 0 40px; display: grid; gap: clamp(16px, 2
 .usage-cart > summary span { float: inline-end; }
 .usage-details { display: grid; gap: .65rem; padding: .55rem .65rem; }
 #todoList h3 { margin: .35rem 0 .65rem; }
+
+.usage-recent { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .75rem; padding: .7rem .8rem; border: 1px solid var(--line, #ccd7d1); border-radius: .6rem; margin-bottom: .75rem; }
+.usage-recent strong { color: var(--brand); }
+.usage-overdue { color: var(--crit); font-weight: 650; }
+.usage-cart > summary span { float: none; margin-inline-start: .5rem; }
