@@ -2,11 +2,11 @@
   'use strict';
   const $ = (s) => document.querySelector(s);
   const DONE_KEY = 'ipadBatt.done.v1';
-  const PREF_KEY = 'ipadBatt.pref.v1';
+  const PREF_KEY = 'ipadBatt.pref.v2';
   const REFRESH_MS = 5 * 60 * 1000;
   // 每 30 分鐘抓一次；保留排程與發布延遲空間，超過 70 分鐘才提醒「可能延遲」
   const STALE_DATA_MIN = 70;
-  const APP_VERSION = '1.4.10'; // 改版時同步改 sw.js、version.json、index.html 的 ?v=
+  const APP_VERSION = '1.4.11'; // 改版時同步改 sw.js、version.json、index.html 的 ?v=
   const FLAG = {
     critical: { t: '電量危險', c: 'var(--crit)' },
     low: { t: '電量偏低', c: 'var(--low)' },
@@ -18,7 +18,8 @@
   let data = null;
   let dataReadFailed = false;
   let done = load(DONE_KEY, {});
-  const pref = Object.assign({ showTeacher: false, hideDone: false }, load(PREF_KEY, {}));
+  // 套用含教師機的新預設；保留舊版「隱藏已檢查」設定。
+  const pref = Object.assign({ showTeacher: true, hideDone: !!load('ipadBatt.pref.v1', {})?.hideDone }, load(PREF_KEY, {}));
 
   function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式 */ } }
@@ -249,7 +250,7 @@
     ['day', '今天'], ['week', '本週'], ['month', '本月'], ['term', '本學期'],
   ];
   const usageDate = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric' });
-  let usagePeriod = 'term';
+  let usagePeriod = 'month';
   let usageOpen = new Set();
 
   function usageWindows(now) {
@@ -390,7 +391,7 @@
     const th = data.thresholds;
     const school = (data.school && data.school.shortName) || '';
     const now = new Date().toLocaleString('zh-TW', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    const groups = todoGroups(false, false);
+    const groups = todoGroups();
     groups.attention.sort((a, b) => cartIndex(a.cartLabel) - cartIndex(b.cartLabel) || (a.slot ?? 999) - (b.slot ?? 999));
     const todoCount = groups.attention.length + groups.stale.length;
     const legend = `<div class="ps-legend">
@@ -426,7 +427,7 @@
     }).join('');
     $('#printSheet').innerHTML = `
       <header class="ps-head"><h1>🔌 iPad 充電車巡車單</h1>
-        <p>${esc(school)}・資料時間 ${when(data.generatedAt)}・列印時間 ${now}・學生機要檢查 ${todoCount} 台</p></header>
+        <p>${esc(school)}・資料時間 ${when(data.generatedAt)}・列印時間 ${now}・巡檢 ${todoCount} 台${pref.showTeacher ? '（含教師機）' : '（不含教師機）'}</p></header>
       ${legend}
       <h2>一、今天要去檢查的平板（${todoCount} 台）</h2>
       ${printGroups}
