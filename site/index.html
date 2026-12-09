@@ -28,7 +28,7 @@
 <meta name="twitter:title" content="iPad 電量監控站｜石門國小資訊組">
 <meta name="twitter:description" content="每 30 分鐘自動從 Jamf 巡查全校 iPad 電量，找出可能沒插好或壞掉的充電線。">
 <meta name="twitter:image" content="https://cagoooo.github.io/ipad-battery-monitor/og.png?v=1.3.0">
-<link rel="stylesheet" href="style.css?v=1.4.6">
+<link rel="stylesheet" href="style.css?v=1.4.9">
 </head>
 <body>
 <header class="top">
@@ -49,6 +49,10 @@
 </header>
 
 <main class="wrap">
+  <nav class="usage-nav" aria-label="監控功能">
+    <a class="btn-ghost" href="#tiles">電量監控</a>
+    <a class="btn" href="#usage">📊 使用率</a>
+  </nav>
   <section class="tiles" id="tiles" aria-label="總覽"></section>
 
   <section class="panel" id="todo">
@@ -92,6 +96,22 @@
     <div id="staleList" class="stale-list"></div>
   </section>
 
+  <section class="panel" id="usage" aria-labelledby="usageTitle">
+    <div class="panel-head"><div>
+      <h2 id="usageTitle">📊 iPad 使用率（Jamf 回報估算）</h2>
+      <p class="hint">期間內至少回報一次的台數 ÷ 本站監控台數（含教師機）。這不是螢幕使用時間，也不是教育部 MDM 正式數字。</p>
+    </div></div>
+    <div class="controls usage-periods" id="usagePeriods" role="group" aria-label="選擇統計期間">
+      <button class="btn-ghost" id="usage-day" data-period="day" type="button" aria-pressed="false">今天</button>
+      <button class="btn-ghost" id="usage-week" data-period="week" type="button" aria-pressed="false">本週</button>
+      <button class="btn-ghost" id="usage-month" data-period="month" type="button" aria-pressed="false">本月</button>
+      <button class="btn-ghost" id="usage-term" data-period="term" type="button" aria-pressed="true">本學期</button>
+    </div>
+    <div class="usage-summary" id="usageSummary" aria-live="polite">等待 Jamf 資料載入…</div>
+    <p class="hint">以台灣時間計算：本週從週一開始，學期從 8 月 1 日或 2 月 1 日開始。展開班級可查看有回報與未觀察到回報的平板。</p>
+    <div class="usage-carts" id="usageCarts"></div>
+  </section>
+
   <section class="panel how">
     <h2>📘 這個監控站怎麼運作？</h2>
     <ol>
@@ -125,7 +145,7 @@
     <p class="site-credit">Made with <span class="site-credit__heart" aria-label="愛心">❤️</span> by
       <a href="https://cagoooo.github.io/Akai/" target="_blank" rel="noopener noreferrer" class="site-credit__author">阿凱老師</a>
       <span class="footer-school"><span class="footer-dot" aria-hidden="true">・</span><span data-school="fullName">桃園市龍潭區石門國民小學</span></span></p>
-    <p class="version-tag">v1.4.6</p>
+    <p class="version-tag">v1.4.9</p>
   </div>
 </footer>
 
@@ -136,6 +156,6 @@
   <button type="button" class="btn-update" id="updateNow">立即更新</button>
   <button type="button" class="btn-later" id="updateLater" aria-label="稍後再說">稍後</button>
 </div>
-<script src="app.js?v=1.4.8"></script>
+<script src="app.js?v=1.4.9"></script>
 </body>
 </html>

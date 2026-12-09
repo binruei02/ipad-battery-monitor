@@ -6,7 +6,7 @@
   const REFRESH_MS = 5 * 60 * 1000;
   // 每 30 分鐘抓一次；保留排程與發布延遲空間，超過 70 分鐘才提醒「可能延遲」
   const STALE_DATA_MIN = 70;
-  const APP_VERSION = '1.4.6'; // 改版時同步改 sw.js、version.json、index.html 的 ?v=
+  const APP_VERSION = '1.4.9'; // 改版時同步改 sw.js、version.json、index.html 的 ?v=
   const FLAG = {
     critical: { t: '電量危險', c: 'var(--crit)' },
     low: { t: '電量偏低', c: 'var(--low)' },
@@ -110,9 +110,11 @@
     { key: 'stale', title: '很久沒回報的平板', empty: '目前沒有很久沒回報的平板。' },
   ];
 
+  const isCartDevice = (d) => d.kind === 'student' || (d.kind === 'other' && d.slot != null && d.cart !== 'OTHER');
+
   function todoGroups(includeTeacher = pref.showTeacher, includeOther = true) {
     const eligible = data.devices.filter((d) =>
-      d.kind === 'student' || (includeTeacher && d.kind === 'teacher') || (includeOther && d.kind === 'other' && isStale(d)));
+      isCartDevice(d) || (includeTeacher && d.kind === 'teacher') || (includeOther && d.kind === 'other' && isStale(d)));
     return {
       attention: eligible.filter(isProblem)
         .sort((a, b) => (isDone(a) - isDone(b)) || ((b.flags.includes('critical') || b.flags.includes('persist')) - (a.flags.includes('critical') || a.flags.includes('persist'))) || (a.battery - b.battery)),
@@ -125,8 +127,8 @@
     const s = data.summary, th = data.thresholds;
     const lowAll = data.devices.filter((d) => d.battery != null && d.battery < data.thresholds.low && !d.flags.includes('stale')).length;
     const tiles = [
-      { n: s.needCheck, l: '學生機要檢查', sub: '充電車上電量有狀況', c: 'var(--brand)', go: '#todo' },
-      { n: data.devices.filter((d) => d.kind === 'student' && d.flags.includes('critical') && !d.flags.includes('stale')).length, l: `學生機低於 ${th.critical}%`, sub: '最優先處理', c: 'var(--crit)', go: '#todo' },
+      { n: todoGroups(false, false).attention.length, l: '學生機要檢查', sub: '充電車上電量有狀況', c: 'var(--brand)', go: '#todo' },
+      { n: data.devices.filter((d) => isCartDevice(d) && d.flags.includes('critical') && !d.flags.includes('stale')).length, l: `學生機低於 ${th.critical}%`, sub: '最優先處理', c: 'var(--crit)', go: '#todo' },
       { n: data.devices.filter((d) => d.flags.includes('night')).length, l: '半夜沒充飽', sub: `${nightRange()} 回報不到 ${th.nightFull}%`, c: 'var(--night)', go: '#todo' },
       { n: lowAll, l: `全校低於 ${th.low}%`, sub: `含老師機・共 ${s.total} 台`, c: 'var(--low)', go: '#carts' },
       { n: s.stale, l: `${staleDays()} 天以上沒回報`, sub: '電量資料已過期', c: 'var(--stale)', go: '#staleList' },
@@ -241,8 +243,91 @@
     $('#detail').showModal();
   }
 
+  // Periods are calendar boundaries in Taiwan, independent of the browser's timezone.
+  const TAIPEI_OFFSET = 8 * 3600000, DAY = 24 * 3600000;
+  const USAGE_PERIODS = [
+    ['day', '今天'], ['week', '本週'], ['month', '本月'], ['term', '本學期'],
+  ];
+  const usageDate = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric' });
+  let usagePeriod = 'term';
+  let usageOpen = new Set();
+
+  function usageWindows(now) {
+    const local = new Date(now + TAIPEI_OFFSET);
+    const year = local.getUTCFullYear(), month = local.getUTCMonth(), dayOfMonth = local.getUTCDate();
+    const start = (y, m, d) => Date.UTC(y, m, d) - TAIPEI_OFFSET;
+    const day = start(year, month, dayOfMonth);
+    return {
+      day,
+      week: day - ((local.getUTCDay() + 6) % 7) * DAY,
+      month: start(year, month, 1),
+      term: month >= 7 ? start(year, 7, 1) : month >= 1 ? start(year, 1, 1) : start(year - 1, 7, 1),
+    };
+  }
+
+  function lastUsageReport(d, through) {
+    const stamps = [d.reportedAt, ...(Array.isArray(d.history) ? d.history.map((p) => p?.[0]) : [])];
+    return stamps.reduce((latest, stamp) => {
+      const t = typeof stamp === 'string' ? Date.parse(stamp) : NaN;
+      return Number.isFinite(t) && t <= through && t > latest ? t : latest;
+    }, -Infinity);
+  }
+
+  const usagePct = (n, total) => total ? `${(n * 100 / total).toLocaleString('zh-TW', { maximumFractionDigits: 1 })}%` : '—';
+
+  function renderUsage() {
+    if (!data) return;
+    const now = Date.now();
+    const through = Math.min(now, Date.parse(data.generatedAt));
+    const starts = usageWindows(now);
+    const last = new Map(data.devices.map((d) => [d, lastUsageReport(d, through)]));
+    const carts = cartGroups();
+    const total = data.devices.length;
+    const n = (key) => data.devices.filter((d) => last.get(d) >= starts[key]).length;
+    const available = (key) => through >= starts[key];
+    for (const [key, label] of USAGE_PERIODS) {
+      const button = $(`#usage-${key}`);
+      button.setAttribute('aria-pressed', String(key === usagePeriod));
+      button.textContent = `${label} ${available(key) ? usagePct(n(key), total) : '—'}`;
+    }
+    const key = usagePeriod, start = starts[key], label = USAGE_PERIODS.find(([k]) => k === key)[1];
+    if (!available(key)) {
+      $('#usageSummary').textContent = `${label}（${usageDate.format(start)} 起）：目前的資料快照還未更新到這個期間。`;
+      $('#usageCarts').innerHTML = '';
+      return;
+    }
+    const used = n(key);
+    $('#usageSummary').innerHTML = `<strong class="usage-rate">${usagePct(used, total)}</strong>
+      <div><b>${label}：${usageDate.format(start)} 起</b><br>${used} 台有回報・${total - used} 台未觀察到回報・共 ${total} 台</div>
+      <progress max="${Math.max(1, total)}" value="${used}" aria-label="${label}有回報的台數"></progress>`;
+    $('#usageCarts').innerHTML = carts.map(([cart, list], i) => {
+      const reported = list.filter((d) => last.get(d) >= start);
+      const missing = list.filter((d) => last.get(d) < start);
+      const slots = (items) => items.map((d) => `<button class="stale-item" data-id="${esc(d.id)}" type="button">${esc(d.slot == null ? d.name : slotNo(d) + ' 號')}${d.kind === 'teacher' ? '（教師機）' : ''}<small>${Number.isFinite(last.get(d)) ? '最後回報：' + when(new Date(last.get(d)).toISOString()) : '無回報紀錄'}</small></button>`).join('');
+      return `<details class="cart usage-cart" data-usage-cart="${i}"${usageOpen.has(cart) ? ' open' : ''}>
+        <summary><strong>${esc(cart)}</strong><span>${usagePct(reported.length, list.length)}・${reported.length}／${list.length} 台</span></summary>
+        <div class="usage-details"><b>未觀察到回報（${missing.length} 台）</b>${missing.length ? `<div class="stale-items">${slots(missing)}</div>` : '<p>本期間每台都有回報。</p>'}
+        <b>有回報（${reported.length} 台）</b>${reported.length ? `<div class="stale-items">${slots(reported)}</div>` : '<p>本期間尚未觀察到回報。</p>'}</div>
+      </details>`;
+    }).join('');
+    $('#usageCarts').querySelectorAll('details').forEach((details) => {
+      details.addEventListener('toggle', () => {
+        const cart = carts[Number(details.dataset.usageCart)][0];
+        if (details.open) usageOpen.add(cart);
+        else usageOpen.delete(cart);
+      });
+    });
+  }
+
+  $('#usagePeriods').addEventListener('click', (e) => {
+    const key = e.target.closest('button')?.dataset.period;
+    if (!USAGE_PERIODS.some(([k]) => k === key) || key === usagePeriod) return;
+    usagePeriod = key;
+    renderUsage();
+  });
+
   function render() {
-    applyConfig(); renderStatus(); renderTiles(); renderTodo(); renderCarts(); renderStale();
+    applyConfig(); renderStatus(); renderTiles(); renderTodo(); renderCarts(); renderStale(); renderUsage();
   }
 
   document.addEventListener('click', (e) => {

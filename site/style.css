@@ -235,3 +235,18 @@ main { padding: clamp(16px, 2vw, 28px) 0 40px; display: grid; gap: clamp(16px, 2
   .update-bar span { flex-basis: 100%; }
   .update-bar button { flex: 1; }
 }
+
+/* Usage: match the existing battery panel and retain natural reading order. */
+.usage-nav { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem; }
+.usage-nav a { text-decoration: none; }
+#usage, #tiles { scroll-margin-top: 1rem; }
+.usage-periods { gap: .5rem; flex-wrap: wrap; }
+.usage-periods [aria-pressed="true"] { color: white; background: var(--brand); }
+.usage-summary { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin: .9rem 0 .5rem; }
+.usage-rate { font-size: clamp(1.8rem, 4vw, 2.8rem); color: var(--brand); }
+.usage-summary progress { flex: 1 0 100%; height: .65rem; accent-color: var(--brand); }
+.usage-carts { display: grid; gap: .6rem; margin-top: .9rem; }
+.usage-cart > summary { cursor: pointer; padding: .55rem .65rem; }
+.usage-cart > summary span { float: inline-end; }
+.usage-details { display: grid; gap: .65rem; padding: .55rem .65rem; }
+#todoList h3 { margin: .35rem 0 .65rem; }
