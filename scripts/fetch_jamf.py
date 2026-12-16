@@ -150,7 +150,7 @@ def classify(username: str, name: str):
     return "OTHER", OTHER, "other", None
 
 
-# Allow only asset codes from the approved iPad 10 inventory. No serials or user identities.
+# Match only devices from the approved iPad 10 inventory.
 PRO10_ASSETS = {
     "113AI-K-01": ("113AI-K", 1, False),
     "113AI-K-02": ("113AI-K", 2, False),
@@ -681,6 +681,8 @@ def build(devs, prev, now):
                 name += "（教師機）"
         out.append({
             "id": did, "name": name, "cart": cart, "cartLabel": cart_label,
+            "displayName": str(g.get("displayName") or "").strip() or None,
+            "serialNumber": str(h.get("serialNumber") or g.get("serialNumber") or "").strip() or None,
             "kind": kind, "slot": slot, "battery": bat,
             **({"slotLabel": slot_label} if slot_label else {}),
             "reportedAt": iso(rep), "trend": trend,
